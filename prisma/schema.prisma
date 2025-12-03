@@ -1,0 +1,172 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SubscriptionPlan {
+  FREE
+  PRO
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  TRIALING
+  PAST_DUE
+  CANCELED
+}
+
+enum EventType {
+  BIRTHDAY
+  ANNIVERSARY
+  HOLIDAY
+  PET_DAY
+  MEMORIAL
+  CUSTOM
+}
+
+enum RecurrenceType {
+  NONE
+  ANNUALLY
+  MONTHLY
+  CUSTOM_RULE
+}
+
+enum ReminderChannel {
+  EMAIL
+  SMS
+  PUSH
+  IN_APP
+}
+
+enum ReminderStatus {
+  PENDING
+  SCHEDULED
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model User {
+  id                 String              @id
+  email              String               @unique
+  fullName           String?
+  photoUrl           String?
+  phoneNumber        String?
+  timezone           String               @default("UTC")
+  subscriptionPlan   SubscriptionPlan     @default(FREE)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  subscription       Subscription?
+  reminderPreference ReminderPreference?
+  events             Event[]
+}
+
+model Subscription {
+  id         String             @id @default(cuid())
+  userId     String             @unique
+  plan       SubscriptionPlan   @default(FREE)
+  status     SubscriptionStatus @default(TRIALING)
+  renewsAt   DateTime?
+  canceledAt DateTime?
+  features   Json?
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model ReminderPreference {
+  id              String            @id @default(cuid())
+  userId          String            @unique
+  timezone        String            @default("UTC")
+  defaultChannels ReminderChannel[] @default([EMAIL])
+  leadDays        Int               @default(2)
+  leadHours       Int               @default(0)
+  quietHoursStart Int? // 0-23
+  quietHoursEnd   Int? // 0-23
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Event {
+  id               String                @id @default(cuid())
+  userId           String
+  title            String
+  eventType        EventType             @default(CUSTOM)
+  eventDate        DateTime
+  timezone         String                @default("UTC")
+  isAllDay         Boolean               @default(true)
+  isRecurring      Boolean               @default(false)
+  recurrenceType   RecurrenceType        @default(NONE)
+  recurrenceRule   String?
+  notes            String?
+  giftIdeas        String?
+  heroImageUrl     String?
+  themeAccent      String? // hex color
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  reminderSettings EventReminderSetting[]
+  reminderJobs     ReminderJob[]
+
+  @@index([userId])
+  @@index([eventDate])
+}
+
+model EventReminderSetting {
+  id               String            @id @default(cuid())
+  eventId          String
+  offsetDays       Int               @default(0)
+  offsetHours      Int               @default(0)
+  messageTemplate  String?
+  channels         ReminderChannel[] @default([EMAIL])
+  sendTimeLocal    String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@index([eventId])
+}
+
+model ReminderJob {
+  id            String            @id @default(cuid())
+  eventId       String
+  scheduledFor  DateTime
+  channels      ReminderChannel[] @default([EMAIL])
+  status        ReminderStatus    @default(PENDING)
+  attempts      Int               @default(0)
+  lastAttemptAt DateTime?
+  errorMessage  String?
+  payload       Json?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  logs  NotificationLog[]
+
+  @@index([eventId])
+  @@index([scheduledFor])
+}
+
+model NotificationLog {
+  id              String          @id @default(cuid())
+  reminderJobId   String
+  channel         ReminderChannel
+  status          ReminderStatus
+  providerMessage String?
+  errorMessage    String?
+  sentAt          DateTime        @default(now())
+
+  reminderJob ReminderJob @relation(fields: [reminderJobId], references: [id], onDelete: Cascade)
+
+  @@index([reminderJobId])
+}
